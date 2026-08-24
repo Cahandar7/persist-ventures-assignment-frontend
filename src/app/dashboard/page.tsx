@@ -23,7 +23,7 @@ export default function DashboardPage() {
   }, [router]);
 
   function logout() { localStorage.removeItem("token"); router.replace("/"); }
-  if (loading) return <main className="loading-screen"><span className="logo">vault</span><span className="page-spinner" /><p>Loading your workspace</p></main>;
+  if (loading) return <main className="loading-screen"><span className="logo">Persist Ventures</span><span className="page-spinner" /><p>Loading your workspace</p></main>;
 
   const totalSize = files.reduce((total, file) => total + Number(file.size), 0);
   const publicFiles = files.filter((file) => file.isPublic).length;
@@ -31,7 +31,7 @@ export default function DashboardPage() {
 
   return <main className="dashboard-page">
     <header className="dashboard-nav">
-      <div className="dashboard-nav-inner"><span className="logo">vault</span><div className="account-menu"><span className="avatar">{initial}</span><div className="account-copy"><strong>{email}</strong><span>Personal workspace</span></div><button className="sign-out" onClick={logout}><Icon name="logout" size={17} /><span>Sign out</span></button></div></div>
+      <div className="dashboard-nav-inner"><span className="logo">Persist Ventures</span><div className="account-menu"><span className="avatar">{initial}</span><div className="account-copy"><strong>{email}</strong><span>Personal workspace</span></div><button className="sign-out" onClick={logout}><Icon name="logout" size={17} /><span>Sign out</span></button></div></div>
     </header>
     <div className="dashboard-main">
       <section className="dashboard-heading"><div><h1>Your files</h1><p>Store and share your files securely.</p></div></section>

@@ -39,13 +39,18 @@ export function FileList({ files, onChange }: { files: StoredFile[]; onChange: (
 
   async function remove() {
     if (!pendingDelete) return;
-    setBusyId(pendingDelete.id);
+    const file = pendingDelete;
+    const previousFiles = files;
+    setPendingDelete(null);
+    onChange(files.filter((item) => item.id !== file.id));
+    setBusyId(file.id);
     try {
-      await api.delete(`/files/${pendingDelete.id}`);
-      onChange(files.filter((item) => item.id !== pendingDelete.id));
-      setPendingDelete(null);
+      await api.delete(`/files/${file.id}`);
       showToast("File deleted.", "success");
-    } catch (err) { showToast(getErrorMessage(err), "error"); }
+    } catch (err) {
+      onChange(previousFiles);
+      showToast(getErrorMessage(err), "error");
+    }
     finally { setBusyId(""); }
   }
 

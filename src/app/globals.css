@@ -245,6 +245,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, label:focus-within {
 
 @media (max-width: 640px) {
   .marketing-nav, .hero, .dashboard-nav-inner, .dashboard-main { width: calc(100% - 32px); }
+  .logo { gap: 7px; font-size: 17px; letter-spacing: -.5px; }
+  .logo::before { width: 20px; height: 20px; border-radius: 6px; }
   .marketing-nav { height: 66px; }
   .nav-link { display: none; }
   .hero { min-height: auto; gap: 58px; padding: 65px 0 90px; }
