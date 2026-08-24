@@ -38,7 +38,7 @@ export function UploadForm({ onComplete }: { onComplete: (file: StoredFile) => v
     } catch (err) {
       setProgress(null);
       const message = stage === "uploading"
-        ? "S3 rejected this upload. Your AWS IAM user needs s3:PutObject permission for this bucket."
+        ? getS3UploadError(err)
         : getErrorMessage(err);
       showToast(message, "error");
     }
@@ -84,6 +84,13 @@ export function UploadForm({ onComplete }: { onComplete: (file: StoredFile) => v
 
     {progress !== null && <div className="upload-progress"><div><span>Uploading {file?.name}</span><strong>{progress}%</strong></div><div className="progress-track"><span style={{ width: `${progress}%` }} /></div></div>}
   </section>;
+}
+
+function getS3UploadError(error: unknown) {
+  if (!axios.isAxiosError(error)) return "The file could not be uploaded to storage.";
+  if (!error.response) return "S3 blocked this website. Add your Vercel URL to the bucket CORS settings.";
+  if (error.response.status === 403) return "S3 denied this upload. Check the Render AWS credentials and s3:PutObject permission.";
+  return "S3 could not upload this file. Please try again.";
 }
 
 function getContentType(file: File) {
