@@ -200,6 +200,10 @@ button:focus-visible, a:focus-visible, input:focus-visible, label:focus-within {
 .share-card h1 { margin: 9px 0 8px; overflow-wrap: anywhere; font-size: 25px; letter-spacing: -.8px; }
 .share-meta { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 0; color: var(--muted); font-size: 11px; }
 .share-meta i { width: 3px; height: 3px; border-radius: 50%; background: #bec2ca; }
+.share-preview { display: grid; place-items: center; overflow: hidden; margin-top: 24px; border: 1px solid var(--border); border-radius: 12px; background: #f5f6f8; }
+.share-preview img, .share-preview video { display: block; width: 100%; max-height: 380px; }
+.share-preview img { object-fit: contain; }
+.share-preview video { background: #15171d; }
 .share-notice { display: flex; align-items: flex-start; gap: 9px; margin-top: 24px; padding: 12px; border-radius: 10px; color: #596174; background: #f6f7f9; text-align: left; font-size: 10px; line-height: 1.5; }
 .share-notice .icon { margin-top: 1px; color: #777e8c; }
 .share-download { width: 100%; margin-top: 20px; }

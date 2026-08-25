@@ -68,11 +68,11 @@ export function UploadForm({ onComplete }: { onComplete: (file: StoredFile) => v
   return <section className="upload-panel">
     <div className="panel-heading"><div><h2>Upload a file</h2><p>Add a file to your private workspace.</p></div><span>Maximum 100 MB</span></div>
     <label className={`drop-zone${dragging ? " dragging" : ""}`} onDragOver={(event) => { event.preventDefault(); setDragging(true); }} onDragLeave={() => setDragging(false)} onDrop={dropFile}>
-      <input ref={inputRef} type="file" onChange={pickFile} accept=".pdf,.jpg,.jpeg,.png,.webp,.txt,.zip,.docx" disabled={progress !== null} />
+      <input ref={inputRef} type="file" onChange={pickFile} accept=".pdf,.jpg,.jpeg,.png,.webp,.mp4,.webm,.txt,.zip,.docx" disabled={progress !== null} />
       <span className="drop-icon"><Icon name="upload" size={23} /></span>
       <strong>{dragging ? "Drop your file here" : "Drag and drop a file here"}</strong>
       <p>or <span>browse your computer</span></p>
-      <small>PDF, JPG, PNG, WEBP, TXT, ZIP and DOCX</small>
+      <small>PDF, JPG, PNG, WEBP, MP4, WEBM, TXT, ZIP and DOCX</small>
     </label>
 
     {file && <div className="selected-file"><span className="selected-file-icon"><Icon name="file" size={20} /></span><div><strong>{file.name}</strong><span>{formatSize(file.size)}</span></div><button type="button" disabled={progress !== null} onClick={() => { setFile(null); if (inputRef.current) inputRef.current.value = ""; }} aria-label="Remove selected file"><Icon name="close" size={17} /></button></div>}
