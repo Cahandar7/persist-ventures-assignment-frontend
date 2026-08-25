@@ -24,12 +24,11 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
       const { data } = await api.post(`/auth/${isRegister ? "register" : "login"}`, {
         email, password
       });
-      saveBrowserCredential(email, password);
       if (isRegister) {
-        localStorage.removeItem("token");
-        showToast("Account created. Please sign in.", "success");
-        router.replace("/login");
+        showToast("We sent a six-digit verification code to your email.", "success");
+        router.replace(`/verify?email=${encodeURIComponent(email)}`);
       } else {
+        saveBrowserCredential(email, password);
         localStorage.setItem("token", data.token);
         showToast("Signed in successfully.", "success");
         router.replace("/dashboard");
@@ -45,7 +44,7 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
 
   return <form className="auth-card" onSubmit={submit} autoComplete="on">
     <div className="auth-heading"><h1>{isRegister ? "Create your account" : "Welcome back"}</h1><p>{isRegister ? "Create an account to start storing files." : "Enter your details to access your files."}</p></div>
-    <label className="form-field"><span>Email address</span><input name="email" type="email" autoComplete="username" placeholder="you@example.com" required /></label>
+    <label className="form-field"><span>Email address</span><input name="email" type="email" autoComplete="username" placeholder="you@example.com" maxLength={254} required /></label>
     <label className="form-field"><span>Password</span>
       <span className="password-field">
         <input name="password" type={showPassword ? "text" : "password"} autoComplete={isRegister ? "new-password" : "current-password"} placeholder={isRegister ? "At least 8 characters" : "Enter your password"} minLength={8} required />
