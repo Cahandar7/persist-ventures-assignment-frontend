@@ -25,8 +25,8 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
         email, password
       });
       if (isRegister) {
-        showToast("We sent a six-digit verification code to your email.", "success");
-        router.replace(`/verify?email=${encodeURIComponent(email)}`);
+        showToast("Account created. Please sign in.", "success");
+        router.replace("/login");
       } else {
         saveBrowserCredential(email, password);
         localStorage.setItem("token", data.token);
