@@ -8,6 +8,8 @@ import { api, getErrorMessage } from "@/lib/api";
 import { formatSize, type StoredFile } from "@/lib/files";
 import { Icon } from "@/components/icon";
 import { useToast } from "@/components/toast";
+import { Brand } from "@/components/brand";
+import { PreferenceControls, usePreferences } from "@/components/preferences";
 
 type StructuredPreview =
   | { kind: "text" | "document"; content: string }
@@ -24,6 +26,7 @@ export default function SharePage({ params }: { params: Promise<{ shareId: strin
   const [error, setError] = useState("");
   const [downloading, setDownloading] = useState(false);
   const { showToast } = useToast();
+  const { t } = usePreferences();
 
   useEffect(() => {
     params.then(({ shareId: id }) => {
@@ -68,19 +71,19 @@ export default function SharePage({ params }: { params: Promise<{ shareId: strin
   }
 
   return <main className="share-page">
-    <Link className="logo" href="/">Persist Ventures</Link>
+    <div className="share-topbar"><Brand /><PreferenceControls compact /></div>
     <section className="share-card">
       {error ? <UnavailableFile error={error} /> : !file ? <LoadingFile /> : <>
         <span className="shared-file-icon"><Icon name="file" size={28} /></span>
-        <span className="share-label">Shared file</span>
+        <span className="share-label">{t("sharedFile")}</span>
         <h1>{file.originalName}</h1>
         <p className="share-meta">{formatSize(file.size)}<i />Shared {new Date(file.createdAt).toLocaleDateString()}</p>
         <FilePreview file={file} previewUrl={previewUrl} preview={structuredPreview} status={previewStatus} />
-        <div className="share-notice"><Icon name="globe" size={17} /><span>This file was shared publicly. Download it only if you trust the sender.</span></div>
-        <button className="primary-button share-download" onClick={download} disabled={downloading}><Icon name="download" size={18} />{downloading ? "Preparing download…" : "Download file"}</button>
+        <div className="share-notice"><Icon name="globe" size={17} /><span>{t("trustNotice")}</span></div>
+        <button className="primary-button share-download" onClick={download} disabled={downloading}><Icon name="download" size={18} />{downloading ? t("preparingDownload") : t("download")}</button>
       </>}
     </section>
-    <p className="auth-footnote">Shared securely with Persist Ventures.</p>
+    <p className="auth-footnote">Shared securely with LumaVault.</p>
   </main>;
 }
 
@@ -90,6 +93,7 @@ function FilePreview({ file, previewUrl, preview, status }: { file: StoredFile; 
 
   if (file.contentType.startsWith("image/")) return <div className="share-preview"><img src={previewUrl} alt={`Preview of ${file.originalName}`} /></div>;
   if (file.contentType.startsWith("video/")) return <div className="share-preview"><video controls preload="metadata"><source src={previewUrl} type={file.contentType} />Your browser cannot play this video.</video></div>;
+  if (file.contentType.startsWith("audio/")) return <div className="share-preview audio-share-preview"><Icon name="music" size={34} /><audio controls preload="metadata"><source src={previewUrl} type={file.contentType} />Your browser cannot play this audio.</audio></div>;
   if (file.contentType === "application/pdf") return <div className="share-preview document-frame"><iframe src={previewUrl} title={`Preview of ${file.originalName}`} /></div>;
   if (preview?.kind === "archive") return <div className="share-preview archive-preview"><div><Icon name="file" size={21} /><strong>ZIP archive</strong></div><ul>{preview.entries.map((entry) => <li key={entry}>{entry}</li>)}</ul></div>;
   if (preview?.kind === "text" || preview?.kind === "document") return <div className="share-preview text-preview"><span>{preview.kind === "document" ? "Document preview" : "Text preview"}</span><pre>{preview.content}</pre></div>;
@@ -105,7 +109,7 @@ function UnavailableFile({ error }: { error: string }) {
 }
 
 function usesDirectPreview(contentType: string) {
-  return contentType.startsWith("image/") || contentType.startsWith("video/") || contentType === "application/pdf";
+  return contentType.startsWith("image/") || contentType.startsWith("video/") || contentType.startsWith("audio/") || contentType === "application/pdf";
 }
 
 async function loadStructuredPreview(shareId: string, file: StoredFile): Promise<StructuredPreview> {

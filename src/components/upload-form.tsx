@@ -6,100 +6,195 @@ import { api, getErrorMessage } from "@/lib/api";
 import { formatSize, type StoredFile } from "@/lib/files";
 import { useToast } from "@/components/toast";
 import { Icon } from "@/components/icon";
+import { usePreferences } from "@/components/preferences";
 
-export function UploadForm({ onComplete }: { onComplete: (file: StoredFile) => void }) {
-  const [file, setFile] = useState<File | null>(null);
+type UploadStatus = "preparing" | "uploading" | "finishing" | "complete" | "cancelled" | "error";
+type UploadTask = {
+  id: string;
+  file: File;
+  contentType: string;
+  isPublic: boolean;
+  progress: number;
+  status: UploadStatus;
+  key?: string;
+  error?: string;
+};
+
+export function UploadForm({ onComplete, availableStorage }: { onComplete: (file: StoredFile) => void; availableStorage: number }) {
+  const [tasks, setTasks] = useState<UploadTask[]>([]);
   const [isPublic, setIsPublic] = useState(false);
-  const [progress, setProgress] = useState<number | null>(null);
   const [dragging, setDragging] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  const controllers = useRef(new Map<string, AbortController>());
+  const cancelled = useRef(new Set<string>());
   const { showToast } = useToast();
+  const { t } = usePreferences();
 
-  async function upload() {
-    if (!file) return;
-    setProgress(0);
-    let stage: "preparing" | "uploading" | "finishing" = "preparing";
+  function updateTask(id: string, update: Partial<UploadTask>) {
+    setTasks((current) => current.map((task) => task.id === id ? { ...task, ...update } : task));
+  }
+
+  function selectFiles(selected: File[]) {
+    if (!selected.length) return;
+    const candidates = selected.slice(0, 20);
+    if (selected.length > 20) showToast("You can upload up to 20 files at once.", "error");
+
+    const valid = candidates.flatMap((file) => {
+      const contentType = getContentType(file);
+      if (file.size > 100 * 1024 * 1024) {
+        showToast(`${file.name} is larger than 100 MB.`, "error");
+        return [];
+      }
+      if (contentType === "application/octet-stream") {
+        showToast(`${file.name} is not supported.`, "error");
+        return [];
+      }
+      return [{ id: crypto.randomUUID(), file, contentType, isPublic, progress: 0, status: "preparing" as const }];
+    });
+
+    const total = valid.reduce((sum, task) => sum + task.file.size, 0);
+    if (total > availableStorage) {
+      showToast("These files do not fit in your available storage.", "error");
+      return;
+    }
+    if (!valid.length) return;
+
+    setTasks((current) => [...valid, ...current].slice(0, 30));
+    void uploadBatch(valid);
+    if (inputRef.current) inputRef.current.value = "";
+  }
+
+  async function uploadBatch(batch: UploadTask[]) {
     try {
-      const metadata = { name: file.name, size: file.size, contentType: getContentType(file) };
-      const { data: signed } = await api.post("/files/presign", metadata);
-      stage = "uploading";
-      await axios.put(signed.uploadUrl, file, {
-        headers: { "Content-Type": metadata.contentType },
-        onUploadProgress: (event) => setProgress(event.total ? Math.round((event.loaded / event.total) * 100) : 0)
+      const { data } = await api.post("/files/presign-batch", {
+        files: batch.map((task) => ({ name: task.file.name, size: task.file.size, contentType: task.contentType }))
       });
-      stage = "finishing";
-      const { data } = await api.post("/files/complete", { ...metadata, key: signed.key, isPublic });
-      onComplete(data.file);
-      showToast("File uploaded successfully.", "success");
-      setFile(null);
-      setIsPublic(false);
-      setProgress(null);
-      if (inputRef.current) inputRef.current.value = "";
-    } catch (err) {
-      setProgress(null);
-      const message = stage === "uploading"
-        ? getS3UploadError(err)
-        : getErrorMessage(err);
+      const uploads = data.uploads as Array<{ key: string; uploadUrl: string }>;
+      batch.forEach((task, index) => updateTask(task.id, { key: uploads[index].key }));
+
+      let nextIndex = 0;
+      let completed = 0;
+      const runners = Array.from({ length: Math.min(3, batch.length) }, async () => {
+        while (nextIndex < batch.length) {
+          const index = nextIndex++;
+          if (await uploadOne(batch[index], uploads[index])) completed++;
+        }
+      });
+      await Promise.all(runners);
+      if (completed) showToast(`${completed} ${completed === 1 ? "file" : "files"} uploaded successfully.`, "success");
+    } catch (error) {
+      const message = getErrorMessage(error);
+      batch.forEach((task) => {
+        if (!cancelled.current.has(task.id)) updateTask(task.id, { status: "error", error: message });
+      });
       showToast(message, "error");
     }
   }
 
-  function selectFile(nextFile?: File) {
-    if (!nextFile) return;
-    if (nextFile.size > 100 * 1024 * 1024) {
-      showToast("The file is larger than the 100 MB limit.", "error");
-      return;
+  async function uploadOne(task: UploadTask, signed: { key: string; uploadUrl: string }) {
+    if (cancelled.current.has(task.id)) {
+      void api.post("/files/cancel-upload", { key: signed.key }).catch(() => undefined);
+      return false;
     }
-    if (getContentType(nextFile) === "application/octet-stream") {
-      showToast("This file type is not supported.", "error");
-      return;
+
+    const controller = new AbortController();
+    controllers.current.set(task.id, controller);
+    try {
+      updateTask(task.id, { status: "uploading", key: signed.key });
+      await axios.put(signed.uploadUrl, task.file, {
+        headers: { "Content-Type": task.contentType },
+        signal: controller.signal,
+        onUploadProgress: (event) => updateTask(task.id, { progress: event.total ? Math.round((event.loaded / event.total) * 100) : 0 })
+      });
+      if (cancelled.current.has(task.id)) throw new axios.CanceledError();
+
+      updateTask(task.id, { status: "finishing", progress: 100 });
+      const { data } = await api.post("/files/complete", {
+        name: task.file.name,
+        size: task.file.size,
+        contentType: task.contentType,
+        key: signed.key,
+        isPublic: task.isPublic
+      }, { signal: controller.signal });
+      onComplete(data.file);
+      updateTask(task.id, { status: "complete", progress: 100 });
+      return true;
+    } catch (error) {
+      if (axios.isCancel(error) || cancelled.current.has(task.id)) {
+        updateTask(task.id, { status: "cancelled", error: t("uploadCancelled") });
+      } else {
+        const message = getS3UploadError(error);
+        updateTask(task.id, { status: "error", error: message });
+        showToast(`${task.file.name}: ${message}`, "error");
+      }
+      void api.post("/files/cancel-upload", { key: signed.key }).catch(() => undefined);
+      return false;
+    } finally {
+      controllers.current.delete(task.id);
     }
-    setFile(nextFile);
   }
 
-  const pickFile = (event: ChangeEvent<HTMLInputElement>) => selectFile(event.target.files?.[0]);
+  function stopUpload(task: UploadTask) {
+    cancelled.current.add(task.id);
+    controllers.current.get(task.id)?.abort();
+    updateTask(task.id, { status: "cancelled", error: t("uploadCancelled") });
+    if (task.key) void api.post("/files/cancel-upload", { key: task.key }).catch(() => undefined);
+  }
 
-  function dropFile(event: DragEvent<HTMLLabelElement>) {
+  const pickFiles = (event: ChangeEvent<HTMLInputElement>) => selectFiles(Array.from(event.target.files ?? []));
+  function dropFiles(event: DragEvent<HTMLLabelElement>) {
     event.preventDefault();
     setDragging(false);
-    selectFile(event.dataTransfer.files[0]);
+    selectFiles(Array.from(event.dataTransfer.files));
   }
 
   return <section className="upload-panel">
-    <div className="panel-heading"><div><h2>Upload a file</h2><p>Add a file to your private workspace.</p></div><span>Maximum 100 MB</span></div>
-    <label className={`drop-zone${dragging ? " dragging" : ""}`} onDragOver={(event) => { event.preventDefault(); setDragging(true); }} onDragLeave={() => setDragging(false)} onDrop={dropFile}>
-      <input ref={inputRef} type="file" onChange={pickFile} accept=".pdf,.jpg,.jpeg,.png,.webp,.mp4,.webm,.txt,.zip,.docx" disabled={progress !== null} />
+    <div className="panel-heading upload-heading"><div><h2>{t("uploadTitle")}</h2><p>{t("uploadDesc")}</p></div><span>{t("maximum")}</span></div>
+    <div className="upload-privacy-row">
+      <button type="button" className={!isPublic ? "active" : ""} onClick={() => setIsPublic(false)}><Icon name="lock" size={15} /><span><strong>{t("privateFile")}</strong><small>{t("privateHint")}</small></span></button>
+      <button type="button" className={isPublic ? "active" : ""} onClick={() => setIsPublic(true)}><Icon name="globe" size={15} /><span><strong>{t("publicLink")}</strong><small>{t("publicHint")}</small></span></button>
+    </div>
+    <label className={`drop-zone${dragging ? " dragging" : ""}`} onDragOver={(event) => { event.preventDefault(); setDragging(true); }} onDragLeave={() => setDragging(false)} onDrop={dropFiles}>
+      <input ref={inputRef} type="file" multiple onChange={pickFiles} accept=".pdf,.jpg,.jpeg,.png,.webp,.mp4,.webm,.mp3,.wav,.ogg,.m4a,.flac,.txt,.zip,.docx" />
       <span className="drop-icon"><Icon name="upload" size={23} /></span>
-      <strong>{dragging ? "Drop your file here" : "Drag and drop a file here"}</strong>
-      <p>or <span>browse your computer</span></p>
-      <small>PDF, JPG, PNG, WEBP, MP4, WEBM, TXT, ZIP and DOCX</small>
+      <strong>{dragging ? t("drop") : t("drop")}</strong>
+      <p>or <span>{t("browse")}</span></p>
+      <small>{t("formats")}</small>
     </label>
 
-    {file && <div className="selected-file"><span className="selected-file-icon"><Icon name="file" size={20} /></span><div><strong>{file.name}</strong><span>{formatSize(file.size)}</span></div><button type="button" disabled={progress !== null} onClick={() => { setFile(null); if (inputRef.current) inputRef.current.value = ""; }} aria-label="Remove selected file"><Icon name="close" size={17} /></button></div>}
-
-    <div className="upload-footer">
-      <label className="visibility-control"><input type="checkbox" checked={isPublic} disabled={progress !== null} onChange={(event) => setIsPublic(event.target.checked)} /><span className="switch"><i /></span><span><strong>{isPublic ? "Public link" : "Private file"}</strong><small>{isPublic ? "Anyone with the link can download" : "Only you can access this file"}</small></span></label>
-      <button className="primary-button upload-button" onClick={upload} disabled={!file || progress !== null}>{progress !== null ? `Uploading ${progress}%` : <><Icon name="upload" size={17} /> Upload file</>}</button>
-    </div>
-
-    {progress !== null && <div className="upload-progress"><div><span>Uploading {file?.name}</span><strong>{progress}%</strong></div><div className="progress-track"><span style={{ width: `${progress}%` }} /></div></div>}
+    {tasks.length > 0 && <div className="upload-queue">
+      {tasks.map((task) => <div className={`upload-task ${task.status}`} key={task.id}>
+        <span className="task-icon"><Icon name={task.contentType.startsWith("audio/") ? "music" : task.contentType.startsWith("image/") ? "image" : task.contentType.startsWith("video/") ? "video" : "file"} size={17} /></span>
+        <div className="task-copy"><div><strong>{task.file.name}</strong><span>{formatSize(task.file.size)}</span></div><div className="task-progress"><i style={{ width: `${task.progress}%` }} /></div><small>{task.error ?? statusLabel(task.status, task.progress, t)}</small></div>
+        {(task.status === "preparing" || task.status === "uploading" || task.status === "finishing") ? <button type="button" className="stop-upload" onClick={() => stopUpload(task)}><Icon name="close" size={14} />{t("cancel")}</button> : <button type="button" className="dismiss-task" aria-label="Dismiss" onClick={() => setTasks((current) => current.filter((item) => item.id !== task.id))}><Icon name="close" size={14} /></button>}
+      </div>)}
+    </div>}
   </section>;
 }
 
+function statusLabel(status: UploadStatus, progress: number, t: ReturnType<typeof usePreferences>["t"]) {
+  if (status === "preparing") return t("preparing");
+  if (status === "uploading") return `${t("uploading")} ${progress}%`;
+  if (status === "finishing") return t("finishing");
+  if (status === "complete") return t("uploadComplete");
+  if (status === "cancelled") return t("uploadCancelled");
+  return t("uploadFailed");
+}
+
 function getS3UploadError(error: unknown) {
-  if (!axios.isAxiosError(error)) return "The file could not be uploaded to storage.";
-  if (!error.response) return "S3 blocked this website. Add your Vercel URL to the bucket CORS settings.";
-  if (error.response.status === 403) return "S3 denied this upload. Check the Render AWS credentials and s3:PutObject permission.";
-  return "S3 could not upload this file. Please try again.";
+  if (!axios.isAxiosError(error)) return "The file could not be uploaded.";
+  if (!error.response) return "Upload connection was blocked. Check the AWS S3 CORS settings for this site URL.";
+  if (error.response.status === 403) return "Cloud storage denied this upload.";
+  return getErrorMessage(error);
 }
 
 function getContentType(file: File) {
   if (file.type) return file.type;
   const extension = file.name.split(".").pop()?.toLowerCase();
   const types: Record<string, string> = {
-    pdf: "application/pdf", jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png",
-    webp: "image/webp", txt: "text/plain", zip: "application/zip",
-    docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    pdf: "application/pdf", jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp",
+    mp4: "video/mp4", webm: "video/webm", mp3: "audio/mpeg", wav: "audio/wav", ogg: "audio/ogg", m4a: "audio/mp4", flac: "audio/flac",
+    txt: "text/plain", zip: "application/zip", docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
   };
   return types[extension ?? ""] ?? "application/octet-stream";
 }

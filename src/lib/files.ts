@@ -6,10 +6,21 @@ export type StoredFile = {
   isPublic: boolean;
   shareId: string;
   createdAt: string;
+  trashedAt: string | null;
+  previewUrl?: string;
 };
 
 export const formatSize = (size: string | number) => {
   const value = Number(size);
+  if (value >= 1024 * 1024 * 1024) return `${(value / 1024 / 1024 / 1024).toFixed(1)} GB`;
   if (value < 1024 * 1024) return `${Math.ceil(value / 1024)} KB`;
   return `${(value / 1024 / 1024).toFixed(1)} MB`;
+};
+
+export const getFileType = (file: StoredFile) => {
+  if (file.contentType.startsWith("image/")) return "Image";
+  if (file.contentType.startsWith("video/")) return "Video";
+  if (file.contentType.startsWith("audio/")) return "Audio";
+  if (file.contentType === "application/pdf") return "PDF";
+  return file.originalName.split(".").pop()?.toUpperCase() || "File";
 };
