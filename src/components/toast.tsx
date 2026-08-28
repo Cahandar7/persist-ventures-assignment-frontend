@@ -26,7 +26,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       {items.map((item) => <div className={`toast ${item.kind}`} key={item.id} role={item.kind === "error" ? "alert" : "status"}>
         <span className="toast-icon"><Icon name={item.kind === "success" ? "check" : item.kind === "error" ? "error" : "file"} size={18} /></span>
         <div className="toast-copy"><strong>{item.kind === "success" ? t("success") : item.kind === "error" ? t("error") : t("notice")}</strong><p>{item.message}</p></div>
-        <button className="toast-close" type="button" onClick={() => setItems((current) => current.filter((toast) => toast.id !== item.id))} aria-label="Dismiss notification"><Icon name="close" size={16} /></button>
+        <button className="toast-close" type="button" onClick={() => setItems((current) => current.filter((toast) => toast.id !== item.id))} aria-label={t("dismiss")}><Icon name="close" size={16} /></button>
         <span className="toast-timer" />
       </div>)}
     </div>

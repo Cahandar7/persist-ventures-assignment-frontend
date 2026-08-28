@@ -1,4 +1,4 @@
-export type IconName = "upload" | "download" | "link" | "external" | "lock" | "globe" | "trash" | "logout" | "file" | "check" | "error" | "close" | "home" | "clock" | "more" | "sun" | "moon" | "search" | "restore" | "music" | "image" | "video" | "user" | "menu" | "filter" | "folder" | "chevronDown";
+export type IconName = "upload" | "download" | "link" | "external" | "lock" | "globe" | "trash" | "logout" | "file" | "check" | "error" | "close" | "home" | "clock" | "more" | "sun" | "moon" | "search" | "restore" | "music" | "image" | "video" | "user" | "menu" | "filter" | "folder" | "chevronDown" | "chevronRight" | "plus" | "edit" | "database" | "mail" | "eye" | "eyeOff";
 
 export function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
   const paths: Record<IconName, React.ReactNode> = {
@@ -28,7 +28,14 @@ export function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
     menu: <><path d="M4 7h16M4 12h16M4 17h16" /></>,
     filter: <path d="M4 5h16l-6 7v6l-4 2v-8Z" />,
     folder: <path d="M3 6h7l2 2h9v11H3z" />,
-    chevronDown: <path d="m7 9 5 5 5-5" />
+    chevronDown: <path d="m7 9 5 5 5-5" />,
+    chevronRight: <path d="m9 7 5 5-5 5" />,
+    plus: <path d="M12 5v14M5 12h14" />,
+    edit: <><path d="m4 16-1 5 5-1L19 9l-4-4Z" /><path d="m13.5 6.5 4 4" /></>,
+    database: <><ellipse cx="12" cy="5" rx="8" ry="3" /><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6" /></>,
+    mail: <><rect x="3" y="5" width="18" height="14" rx="2" /><path d="m4 7 8 6 8-6" /></>,
+    eye: <><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z" /><circle cx="12" cy="12" r="2.5" /></>,
+    eyeOff: <><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z" /><path d="m4 4 16 16" /></>
   };
 
   return <svg className="icon" width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">{paths[name]}</svg>;

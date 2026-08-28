@@ -2,17 +2,29 @@
 /* eslint-disable @next/next/no-img-element */
 "use client";
 
-import { useState } from "react";
+import { useState, type DragEvent } from "react";
 import { api, getErrorMessage } from "@/lib/api";
-import { formatSize, getFileType, type StoredFile } from "@/lib/files";
+import { formatSize, getFileType, type StoredFile, type StoredFolder } from "@/lib/files";
 import { useToast } from "@/components/toast";
 import { Icon } from "@/components/icon";
 import { usePreferences } from "@/components/preferences";
 
-export function FileList({ files, trash, onChange, onRemove }: { files: StoredFile[]; trash: boolean; onChange: (file: StoredFile) => void; onRemove: (id: string) => void }) {
+type FileListProps = {
+  files: StoredFile[];
+  folders: StoredFolder[];
+  trash: boolean;
+  onChange: (file: StoredFile) => void;
+  onRemove: (id: string) => void;
+};
+
+export function FileList({ files, folders, trash, onChange, onRemove }: FileListProps) {
   const { showToast } = useToast();
   const { locale, t } = usePreferences();
   const [pendingAction, setPendingAction] = useState<StoredFile | null>(null);
+  const [movingFile, setMovingFile] = useState<StoredFile | null>(null);
+  const [moveTarget, setMoveTarget] = useState<string>("");
+  const [bulkMoveOpen, setBulkMoveOpen] = useState(false);
+  const [bulkMoveTarget, setBulkMoveTarget] = useState("");
   const [busyId, setBusyId] = useState("");
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [bulkBusy, setBulkBusy] = useState(false);
@@ -33,7 +45,7 @@ export function FileList({ files, trash, onChange, onRemove }: { files: StoredFi
     try {
       const { data } = await api.patch(`/files/${file.id}`, { isPublic: !file.isPublic });
       onChange(data.file);
-      showToast(data.file.isPublic ? "File is now public." : "File is now private.", "success");
+      showToast(data.file.isPublic ? "Public link created." : "File is private again.", "success");
     } catch (error) { showToast(getErrorMessage(error), "error"); }
     finally { setBusyId(""); }
   }
@@ -84,6 +96,34 @@ export function FileList({ files, trash, onChange, onRemove }: { files: StoredFi
     finally { setBulkBusy(false); }
   }
 
+  async function moveToFolder() {
+    if (!movingFile) return;
+    setBusyId(movingFile.id);
+    try {
+      const { data } = await api.patch(`/files/${movingFile.id}/folder`, { folderId: moveTarget || null });
+      onChange(data.file);
+      setMovingFile(null);
+      showToast(moveTarget ? "File moved to folder." : "File moved to All files.", "success");
+    } catch (error) { showToast(getErrorMessage(error), "error"); }
+    finally { setBusyId(""); }
+  }
+
+  async function moveSelectedToFolder() {
+    if (!selectedFiles.length) return;
+    setBulkBusy(true);
+    try {
+      const { data } = await api.patch("/files/folder-batch", {
+        ids: selectedFiles.map((file) => file.id),
+        folderId: bulkMoveTarget || null
+      });
+      (data.files as StoredFile[]).forEach(onChange);
+      setSelectedIds(new Set());
+      setBulkMoveOpen(false);
+      showToast(`${selectedFiles.length} ${selectedFiles.length === 1 ? "file was" : "files were"} moved.`, "success");
+    } catch (error) { showToast(getErrorMessage(error), "error"); }
+    finally { setBulkBusy(false); }
+  }
+
   async function confirmAction() {
     if (!pendingAction) return;
     const file = pendingAction;
@@ -108,39 +148,48 @@ export function FileList({ files, trash, onChange, onRemove }: { files: StoredFi
   return <>
     {!trash && <div className="bulk-actions">
       <button className="bulk-select-all" onClick={toggleAllFiles}>{allFilesSelected ? t("clearSelection") : t("selectAll")}</button>
-      {selectedFiles.length > 0 && <><span>{selectedFiles.length} {t("selected")}</span><button className="bulk-trash-button" onClick={moveSelectedToTrash} disabled={bulkBusy}><Icon name="trash" size={15} />{bulkBusy ? t("wait") : t("moveSelected")}</button></>}
+      {selectedFiles.length > 0 && <><span>{selectedFiles.length} {t("selected")}</span><button className="bulk-move-button" onClick={() => { setBulkMoveTarget(""); setBulkMoveOpen(true); }} disabled={bulkBusy}><Icon name="folder" size={15} />{t("moveToFolder")}</button><button className="bulk-trash-button" onClick={moveSelectedToTrash} disabled={bulkBusy}><Icon name="trash" size={15} />{bulkBusy ? t("wait") : t("moveSelected")}</button></>}
     </div>}
-    <section className="file-grid">
-      {files.map((file) => <article className={`file-card${selectedIds.has(file.id) ? " selected" : ""}`} key={file.id}>
-        {!trash && <label className="file-select"><input type="checkbox" checked={selectedIds.has(file.id)} onChange={() => toggleFileSelection(file.id)} aria-label={`${t("selectFile")} ${file.originalName}`} /></label>}
-        <FileThumbnail file={file} />
-        <div className="file-card-body">
-          <div className="file-card-title"><div><strong title={file.originalName}>{file.originalName}</strong><span>{formatSize(file.size)} · {new Date(file.createdAt).toLocaleDateString(locale, { month: "short", day: "numeric", year: "numeric" })}</span></div><span className={`status-badge ${file.isPublic ? "public" : "private"}`}><i />{file.isPublic ? t("public") : t("private")}</span></div>
-          <div className="file-card-actions">
+    <section className="file-list-shell">
+      <div className="file-list-head"><span /><span /><span>{t("name")}</span><span>{t("location")}</span><span>{t("access")}</span><span>{t("modified")}</span><span>{t("actions")}</span></div>
+      <div className="file-list">
+        {files.map((file) => <article className={`file-row${selectedIds.has(file.id) ? " selected" : ""}${trash ? " trash-row" : ""}`} key={file.id}>
+          {!trash && <label className="file-select"><input type="checkbox" checked={selectedIds.has(file.id)} onChange={() => toggleFileSelection(file.id)} aria-label={`${t("selectFile")} ${file.originalName}`} /></label>}
+          {trash && <span className="file-select-placeholder" />}
+          <FileThumbnail file={file} draggable={!trash} onDragStart={(event) => { event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("application/x-lumavault-file", file.id); }} />
+          <div className="file-name-cell"><strong title={file.originalName}>{file.originalName}</strong><span>{getFileType(file)} · {formatSize(file.size)}</span></div>
+          <span className="file-location">{folders.find((folder) => folder.id === file.folderId)?.name ?? t("noFolder")}</span>
+          <span className={`status-badge ${file.isPublic ? "public" : "private"}`}><i />{file.isPublic ? t("public") : t("private")}</span>
+          <span className="file-date">{new Date(file.updatedAt ?? file.createdAt).toLocaleDateString(locale, { month: "short", day: "numeric", year: "numeric" })}</span>
+          <div className="file-row-actions">
             {trash ? <>
-              <button onClick={() => restore(file)} disabled={busyId === file.id}><Icon name="restore" size={15} />{t("restore")}</button>
-              <button className="danger" onClick={() => setPendingAction(file)} disabled={busyId === file.id}><Icon name="trash" size={15} />{t("deleteForever")}</button>
+              <button title={t("restore")} onClick={() => restore(file)} disabled={busyId === file.id}><Icon name="restore" size={16} /><span>{t("restore")}</span></button>
+              <button className="danger" title={t("deleteForever")} onClick={() => setPendingAction(file)} disabled={busyId === file.id}><Icon name="trash" size={16} /><span>{t("deleteForever")}</span></button>
             </> : <>
-              <button onClick={() => download(file)} disabled={busyId === file.id}><Icon name="download" size={15} />{t("download")}</button>
-              <button onClick={() => setVisibility(file)} disabled={busyId === file.id}><Icon name={file.isPublic ? "lock" : "globe"} size={15} />{file.isPublic ? t("makePrivate") : t("share")}</button>
-              {file.isPublic && <>
-                <button onClick={() => copyLink(file)}><Icon name="link" size={15} />{t("copyLink")}</button>
-                <button onClick={() => openLink(file)}><Icon name="external" size={15} />{t("openLink")}</button>
-              </>}
-              <button className="danger" onClick={() => setPendingAction(file)}><Icon name="trash" size={15} />{t("moveTrash")}</button>
+              <button title={t("download")} onClick={() => download(file)} disabled={busyId === file.id}><Icon name="download" size={16} /><span>{t("download")}</span></button>
+              <button title={t("moveToFolder")} onClick={() => { setMoveTarget(file.folderId ?? ""); setMovingFile(file); }}><Icon name="folder" size={16} /><span>{t("moveToFolder")}</span></button>
+              <button title={file.isPublic ? t("makePrivate") : t("share")} onClick={() => setVisibility(file)} disabled={busyId === file.id}><Icon name={file.isPublic ? "lock" : "globe"} size={16} /><span>{file.isPublic ? t("makePrivate") : t("share")}</span></button>
+              {file.isPublic && <><button title={t("copyLink")} onClick={() => copyLink(file)}><Icon name="link" size={16} /><span>{t("copyLink")}</span></button><button title={t("openLink")} onClick={() => openLink(file)}><Icon name="external" size={16} /><span>{t("openLink")}</span></button></>}
+              <button className="danger" title={t("moveTrash")} onClick={() => setPendingAction(file)}><Icon name="trash" size={16} /><span>{t("moveTrash")}</span></button>
             </>}
           </div>
-        </div>
-      </article>)}
+        </article>)}
+      </div>
     </section>
+
+    {movingFile && <div className="modal-backdrop" role="presentation" onMouseDown={() => setMovingFile(null)}><div className="confirm-modal move-folder-modal" role="dialog" aria-modal="true" onMouseDown={(event) => event.stopPropagation()}><span className="modal-icon"><Icon name="folder" size={21} /></span><h3>{t("moveToFolder")}</h3><p><strong>{movingFile.originalName}</strong></p><label className="form-field"><span>{t("folders")}</span><select value={moveTarget} onChange={(event) => setMoveTarget(event.target.value)}><option value="">{t("noFolder")}</option>{folders.map((folder) => <option value={folder.id} key={folder.id}>{folder.name}</option>)}</select></label><div><button className="secondary-button" onClick={() => setMovingFile(null)}>{t("cancel")}</button><button className="primary-button" onClick={moveToFolder} disabled={busyId === movingFile.id}>{t("moveToFolder")}</button></div></div></div>}
+
+    {bulkMoveOpen && <div className="modal-backdrop" role="presentation" onMouseDown={() => setBulkMoveOpen(false)}><div className="confirm-modal move-folder-modal" role="dialog" aria-modal="true" onMouseDown={(event) => event.stopPropagation()}><span className="modal-icon"><Icon name="folder" size={21} /></span><h3>{t("moveToFolder")}</h3><p>{selectedFiles.length} {t("selected")}</p><label className="form-field"><span>{t("folders")}</span><select value={bulkMoveTarget} onChange={(event) => setBulkMoveTarget(event.target.value)}><option value="">{t("noFolder")}</option>{folders.map((folder) => <option value={folder.id} key={folder.id}>{folder.name}</option>)}</select></label><div><button className="secondary-button" onClick={() => setBulkMoveOpen(false)}>{t("cancel")}</button><button className="primary-button" onClick={moveSelectedToFolder} disabled={bulkBusy}>{bulkBusy ? t("wait") : t("moveToFolder")}</button></div></div></div>}
+
     {pendingAction && <div className="modal-backdrop" role="presentation" onMouseDown={() => setPendingAction(null)}><div className="confirm-modal" role="dialog" aria-modal="true" onMouseDown={(event) => event.stopPropagation()}><span className="danger-icon"><Icon name="trash" size={21} /></span><h3>{trash ? t("deleteTitle") : t("moveTitle")}</h3><p><strong>{pendingAction.originalName}</strong><br />{trash ? t("deleteText") : t("moveText")}</p><div><button className="secondary-button" onClick={() => setPendingAction(null)}>{t("cancel")}</button><button className="danger-button" onClick={confirmAction} disabled={busyId === pendingAction.id}>{trash ? t("deleteForever") : t("moveTrash")}</button></div></div></div>}
   </>;
 }
 
-function FileThumbnail({ file }: { file: StoredFile }) {
+function FileThumbnail({ file, draggable, onDragStart }: { file: StoredFile; draggable: boolean; onDragStart: (event: DragEvent<HTMLDivElement>) => void }) {
   const type = getFileType(file);
-  if (file.previewUrl && file.contentType.startsWith("image/")) return <div className="file-thumbnail media"><img src={file.previewUrl} alt="" loading="lazy" /></div>;
-  if (file.previewUrl && file.contentType.startsWith("video/")) return <div className="file-thumbnail media video-thumb"><video src={file.previewUrl} muted preload="metadata" /><span><Icon name="video" size={18} /></span></div>;
-  if (file.previewUrl && file.contentType.startsWith("audio/")) return <div className="file-thumbnail audio-thumb"><span><Icon name="music" size={22} /></span><audio src={file.previewUrl} controls preload="metadata" /></div>;
-  return <div className="file-thumbnail generic"><span><Icon name="file" size={28} /></span><strong>{type}</strong></div>;
+  const props = draggable ? { draggable: true, onDragStart } : {};
+  if (file.previewUrl && file.contentType.startsWith("image/")) return <div className="file-thumbnail media" {...props}><img src={file.previewUrl} alt="" loading="lazy" draggable={false} /></div>;
+  if (file.previewUrl && file.contentType.startsWith("video/")) return <div className="file-thumbnail media video-thumb" {...props}><video src={file.previewUrl} muted preload="metadata" /><span><Icon name="video" size={13} /></span></div>;
+  if (file.contentType.startsWith("audio/")) return <div className="file-thumbnail audio-thumb" {...props}><Icon name="music" size={19} /></div>;
+  return <div className="file-thumbnail generic" {...props}><span><Icon name="file" size={20} /></span><strong>{type}</strong></div>;
 }

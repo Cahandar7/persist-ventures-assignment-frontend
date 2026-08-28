@@ -14,13 +14,14 @@ type UploadTask = {
   file: File;
   contentType: string;
   isPublic: boolean;
+  folderId: string | null;
   progress: number;
   status: UploadStatus;
   key?: string;
   error?: string;
 };
 
-export function UploadForm({ onComplete, availableStorage }: { onComplete: (file: StoredFile) => void; availableStorage: number }) {
+export function UploadForm({ onComplete, availableStorage, folderId = null }: { onComplete: (file: StoredFile) => void; availableStorage: number; folderId?: string | null }) {
   const [tasks, setTasks] = useState<UploadTask[]>([]);
   const [isPublic, setIsPublic] = useState(false);
   const [dragging, setDragging] = useState(false);
@@ -49,7 +50,7 @@ export function UploadForm({ onComplete, availableStorage }: { onComplete: (file
         showToast(`${file.name} is not supported.`, "error");
         return [];
       }
-      return [{ id: crypto.randomUUID(), file, contentType, isPublic, progress: 0, status: "preparing" as const }];
+      return [{ id: crypto.randomUUID(), file, contentType, isPublic, folderId, progress: 0, status: "preparing" as const }];
     });
 
     const total = valid.reduce((sum, task) => sum + task.file.size, 0);
@@ -74,13 +75,15 @@ export function UploadForm({ onComplete, availableStorage }: { onComplete: (file
 
       let nextIndex = 0;
       let completed = 0;
+      const completedIds = new Set<string>();
       const runners = Array.from({ length: Math.min(3, batch.length) }, async () => {
         while (nextIndex < batch.length) {
           const index = nextIndex++;
-          if (await uploadOne(batch[index], uploads[index])) completed++;
+          if (await uploadOne(batch[index], uploads[index])) { completed++; completedIds.add(batch[index].id); }
         }
       });
       await Promise.all(runners);
+      setTasks((current) => current.filter((task) => !completedIds.has(task.id)));
       if (completed) showToast(`${completed} ${completed === 1 ? "file" : "files"} uploaded successfully.`, "success");
     } catch (error) {
       const message = getErrorMessage(error);
@@ -114,7 +117,8 @@ export function UploadForm({ onComplete, availableStorage }: { onComplete: (file
         size: task.file.size,
         contentType: task.contentType,
         key: signed.key,
-        isPublic: task.isPublic
+        isPublic: task.isPublic,
+        folderId: task.folderId
       }, { signal: controller.signal });
       onComplete(data.file);
       updateTask(task.id, { status: "complete", progress: 100 });
@@ -158,7 +162,7 @@ export function UploadForm({ onComplete, availableStorage }: { onComplete: (file
       <input ref={inputRef} type="file" multiple onChange={pickFiles} accept=".pdf,.jpg,.jpeg,.png,.webp,.mp4,.webm,.mp3,.wav,.ogg,.m4a,.flac,.txt,.zip,.docx" />
       <span className="drop-icon"><Icon name="upload" size={23} /></span>
       <strong>{dragging ? t("drop") : t("drop")}</strong>
-      <p>or <span>{t("browse")}</span></p>
+      <p>{t("or")} <span>{t("browse")}</span></p>
       <small>{t("formats")}</small>
     </label>
 
@@ -166,7 +170,7 @@ export function UploadForm({ onComplete, availableStorage }: { onComplete: (file
       {tasks.map((task) => <div className={`upload-task ${task.status}`} key={task.id}>
         <span className="task-icon"><Icon name={task.contentType.startsWith("audio/") ? "music" : task.contentType.startsWith("image/") ? "image" : task.contentType.startsWith("video/") ? "video" : "file"} size={17} /></span>
         <div className="task-copy"><div><strong>{task.file.name}</strong><span>{formatSize(task.file.size)}</span></div><div className="task-progress"><i style={{ width: `${task.progress}%` }} /></div><small>{task.error ?? statusLabel(task.status, task.progress, t)}</small></div>
-        {(task.status === "preparing" || task.status === "uploading" || task.status === "finishing") ? <button type="button" className="stop-upload" onClick={() => stopUpload(task)}><Icon name="close" size={14} />{t("cancel")}</button> : <button type="button" className="dismiss-task" aria-label="Dismiss" onClick={() => setTasks((current) => current.filter((item) => item.id !== task.id))}><Icon name="close" size={14} /></button>}
+        {(task.status === "preparing" || task.status === "uploading" || task.status === "finishing") ? <button type="button" className="stop-upload" onClick={() => stopUpload(task)}><Icon name="close" size={14} />{t("cancel")}</button> : <button type="button" className="dismiss-task" aria-label={t("dismiss")} onClick={() => setTasks((current) => current.filter((item) => item.id !== task.id))}><Icon name="close" size={14} /></button>}
       </div>)}
     </div>}
   </section>;

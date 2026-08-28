@@ -6,8 +6,18 @@ export type StoredFile = {
   isPublic: boolean;
   shareId: string;
   createdAt: string;
+  updatedAt: string;
   trashedAt: string | null;
+  folderId: string | null;
   previewUrl?: string;
+};
+
+export type StoredFolder = {
+  id: string;
+  name: string;
+  createdAt: string;
+  updatedAt: string;
+  _count?: { files: number };
 };
 
 export const formatSize = (size: string | number) => {

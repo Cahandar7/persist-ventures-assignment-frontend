@@ -22,8 +22,8 @@ export default function Home() {
       </div>
       <div className="workspace-showcase" aria-label="LumaVault workspace overview">
         <div className="showcase-glow" />
-        <div className="showcase-card showcase-storage"><span><Icon name="folder" size={20} /></span><div><small>Workspace storage</small><strong>1.8 GB <i>of 5 GB</i></strong><div className="mini-progress"><i /></div></div></div>
-        <div className="showcase-card showcase-image"><span className="showcase-art"><i /><i /><i /></span><div><strong>Summer campaign</strong><small>12 images · Private</small></div></div>
+        <div className="showcase-card showcase-storage"><span><Icon name="folder" size={20} /></span><div><small>Workspace storage</small><strong>1.1 GB <i>of 3 GB</i></strong><div className="mini-progress"><i /></div></div></div>
+        <div className="showcase-card showcase-image"><span className="showcase-art"><i /><i /><i /></span><div><strong>Summer campaign</strong><small>12 images · In Projects</small></div></div>
         <div className="showcase-card showcase-share"><span><Icon name="link" size={18} /></span><div><strong>Presentation.pdf</strong><small>Shared safely · 2.4 MB</small></div><b><Icon name="check" size={13} /></b></div>
         <div className="showcase-status"><span><i />Everything is organized</span><strong>48 files</strong></div>
       </div>
