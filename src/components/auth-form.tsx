@@ -1,7 +1,6 @@
 "use client";
 
 import { FormEvent, useEffect, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { api, getErrorMessage } from "@/lib/api";
 import { useToast } from "@/components/toast";
@@ -57,7 +56,6 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
       </span>
     </label>
     {isRegister && <label className="form-field"><span>{t("confirmPassword")}</span><span className="input-with-icon"><Icon name="check" size={17} /><input name="confirmPassword" type={showPassword ? "text" : "password"} autoComplete="new-password" placeholder="Enter the same password" minLength={8} maxLength={72} disabled={loading} required /></span></label>}
-    {!isRegister && <div className="auth-options"><span>Secure 7-day session</span><Link href="/forgot-password">{t("forgotPassword")}</Link></div>}
     {error && <p className="form-error" role="alert"><Icon name="error" size={15} />{error}</p>}
     <button className="primary-button auth-submit" disabled={loading}>{loading ? <><span className="button-spinner" /> {t("wait")}</> : isRegister ? t("createAccount") : t("signIn")}</button>
     <p className="auth-security-note"><Icon name="lock" size={13} />Your password is encrypted and never stored as plain text.</p>

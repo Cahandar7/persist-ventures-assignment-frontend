@@ -1,19 +1,16 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { AuthForm } from "@/components/auth-form";
 import { Brand } from "@/components/brand";
 import { Icon } from "@/components/icon";
 import { PreferenceControls, usePreferences } from "@/components/preferences";
-import { useToast } from "@/components/toast";
 
 type AuthMode = "login" | "register";
 
 export function AuthExperience({ initialMode }: { initialMode: AuthMode }) {
   const { t } = usePreferences();
-  const { showToast } = useToast();
   const [mode, setMode] = useState<AuthMode>(initialMode);
-  const didShowResetToast = useRef(false);
 
   useEffect(() => {
     function syncWithHistory() {
@@ -22,13 +19,6 @@ export function AuthExperience({ initialMode }: { initialMode: AuthMode }) {
     window.addEventListener("popstate", syncWithHistory);
     return () => window.removeEventListener("popstate", syncWithHistory);
   }, []);
-
-  useEffect(() => {
-    if (didShowResetToast.current || new URLSearchParams(window.location.search).get("passwordReset") !== "1") return;
-    didShowResetToast.current = true;
-    showToast("Password updated. Please sign in with your new password.", "success");
-    window.history.replaceState({}, "", "/login");
-  }, [showToast]);
 
   function switchMode(next: AuthMode) {
     if (next === mode) return;
